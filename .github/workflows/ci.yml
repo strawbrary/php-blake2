@@ -61,3 +61,75 @@ jobs:
           REPORT_EXIT_STATUS: 1
           TEST_PHP_ARGS: -q --show-diff
         run: make test
+
+  windows:
+    name: Windows / PHP ${{ matrix.php }} (${{ matrix.ts }}-${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
+        arch: [x64, x86]
+        ts: [nts, ts]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP SDK
+        id: setup-php-sdk
+        uses: php/setup-php-sdk@v0.12
+        with:
+          version: ${{ matrix.php }}
+          arch: ${{ matrix.arch }}
+          ts: ${{ matrix.ts }}
+
+      - name: Initialize MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+          toolset: ${{ steps.setup-php-sdk.outputs.toolset }}
+
+      - name: Build extension
+        shell: cmd
+        run: |
+          call phpize || exit /b %errorlevel%
+          call configure --enable-blake2 --with-prefix="${{ steps.setup-php-sdk.outputs.prefix }}" || exit /b %errorlevel%
+          nmake || exit /b %errorlevel%
+
+      - name: Verify clean module load and smoke test
+        shell: pwsh
+        run: |
+          $php = Join-Path '${{ steps.setup-php-sdk.outputs.prefix }}' 'php.exe'
+          if (-not (Test-Path -LiteralPath $php)) {
+            throw "Target php.exe not found at $php"
+          }
+          $dlls = @(Get-ChildItem -Path . -Recurse -Filter php_blake2.dll)
+          if ($dlls.Count -ne 1) {
+            throw "Expected exactly 1 php_blake2.dll, found $($dlls.Count)"
+          }
+          $dll = $dlls[0].FullName
+          $startup = & $php -n -d "extension=$dll" -r ";" 2>&1
+          if ($LASTEXITCODE -ne 0 -or $startup) {
+            throw "Unexpected module startup failure (exit $LASTEXITCODE): $startup"
+          }
+          $modules = & $php -n -d "extension=$dll" -m
+          if ($LASTEXITCODE -ne 0 -or ($modules -notcontains 'BLAKE2')) {
+            throw "BLAKE2 extension not listed in php -m (exit $LASTEXITCODE)"
+          }
+          $digest2b = & $php -n -d "extension=$dll" -r "echo blake2('');"
+          if ($LASTEXITCODE -ne 0 -or $digest2b -ne "786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce") {
+            throw "Unexpected BLAKE2b digest (exit $LASTEXITCODE): $digest2b"
+          }
+          $digest2s = & $php -n -d "extension=$dll" -r "echo blake2s('');"
+          if ($LASTEXITCODE -ne 0 -or $digest2s -ne "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9") {
+            throw "Unexpected BLAKE2s digest (exit $LASTEXITCODE): $digest2s"
+          }
+
+      - name: Run test suite
+        shell: cmd
+        env:
+          NO_INTERACTION: 1
+          REPORT_EXIT_STATUS: 1
+          TEST_PHP_ARGS: -q --show-diff
+        run: nmake test TESTS=tests

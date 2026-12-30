@@ -127,6 +127,9 @@ PHP_FUNCTION(blake2)
 #else
     zend_bool rawOutput = 0;
 #endif
+    int hasError = 0;
+    unsigned char hashOutput[BLAKE2B_OUTBYTES];
+    int result;
 
 #if ZEND_MODULE_API_NO >= 20151012
     if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|lsb", &data, &dataByteLength, &hashByteLength, &key, &keyLength, &rawOutput) == FAILURE) {
@@ -141,8 +144,6 @@ PHP_FUNCTION(blake2)
         RETURN_FALSE;
     }
 #endif
-
-    int hasError = 0;
 
     if (hashByteLength < 1) {
         hasError = 1;
@@ -161,37 +162,40 @@ PHP_FUNCTION(blake2)
         RETURN_FALSE;
     }
 
-    char *hashOutput = (char *)emalloc((size_t)hashByteLength);
+#ifdef ZEND_ASSERT
+    ZEND_ASSERT((size_t)hashByteLength <= sizeof(hashOutput));
+#endif
+    if ((size_t)hashByteLength > sizeof(hashOutput)) {
+        zend_error(E_WARNING, "BLAKE2 output length is too long");
+        RETURN_FALSE;
+    }
 
-    int result = blake2b(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
+    result = blake2b(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
 
     if (result != 0) {
-        efree(hashOutput);
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
         RETURN_FALSE;
     }
 
     if (rawOutput) {
 #if ZEND_MODULE_API_NO >= 20151012
-        RETVAL_STRINGL(hashOutput, (size_t)hashByteLength);
+        RETURN_STRINGL((char *)hashOutput, (size_t)hashByteLength);
 #else
-        RETVAL_STRINGL(hashOutput, (int)hashByteLength, 1);
+        RETURN_STRINGL((char *)hashOutput, (int)hashByteLength, 1);
 #endif
     } else {
 #if ZEND_MODULE_API_NO >= 20151012
         zend_string *hexDigest = zend_string_alloc((size_t)hashByteLength * 2, 0);
 
-        php_blake2_bin2hex(ZSTR_VAL(hexDigest), (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_NEW_STR(hexDigest);
+        php_blake2_bin2hex(ZSTR_VAL(hexDigest), hashOutput, (size_t)hashByteLength);
+        RETURN_NEW_STR(hexDigest);
 #else
         char *hexDigest = safe_emalloc((size_t)hashByteLength, 2, 1);
 
-        php_blake2_bin2hex(hexDigest, (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
+        php_blake2_bin2hex(hexDigest, hashOutput, (size_t)hashByteLength);
+        RETURN_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
 #endif
     }
-
-    efree(hashOutput);
 }
 
 PHP_FUNCTION(blake2s)
@@ -212,6 +216,9 @@ PHP_FUNCTION(blake2s)
 #else
     zend_bool rawOutput = 0;
 #endif
+    int hasError = 0;
+    unsigned char hashOutput[BLAKE2S_OUTBYTES];
+    int result;
 
 #if ZEND_MODULE_API_NO >= 20151012
     if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|lsb", &data, &dataByteLength, &hashByteLength, &key, &keyLength, &rawOutput) == FAILURE) {
@@ -226,8 +233,6 @@ PHP_FUNCTION(blake2s)
         RETURN_FALSE;
     }
 #endif
-
-    int hasError = 0;
 
     if (hashByteLength < 1) {
         hasError = 1;
@@ -246,61 +251,61 @@ PHP_FUNCTION(blake2s)
         RETURN_FALSE;
     }
 
-    char *hashOutput = (char *)emalloc((size_t)hashByteLength);
+#ifdef ZEND_ASSERT
+    ZEND_ASSERT((size_t)hashByteLength <= sizeof(hashOutput));
+#endif
+    if ((size_t)hashByteLength > sizeof(hashOutput)) {
+        zend_error(E_WARNING, "BLAKE2s output length is too long");
+        RETURN_FALSE;
+    }
 
-    int result = blake2s(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
+    result = blake2s(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
 
     if (result != 0) {
-        efree(hashOutput);
         zend_error(E_WARNING, "Error generating BLAKE2s hash");
         RETURN_FALSE;
     }
 
     if (rawOutput) {
 #if ZEND_MODULE_API_NO >= 20151012
-        RETVAL_STRINGL(hashOutput, (size_t)hashByteLength);
+        RETURN_STRINGL((char *)hashOutput, (size_t)hashByteLength);
 #else
-        RETVAL_STRINGL(hashOutput, (int)hashByteLength, 1);
+        RETURN_STRINGL((char *)hashOutput, (int)hashByteLength, 1);
 #endif
     } else {
 #if ZEND_MODULE_API_NO >= 20151012
         zend_string *hexDigest = zend_string_alloc((size_t)hashByteLength * 2, 0);
 
-        php_blake2_bin2hex(ZSTR_VAL(hexDigest), (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_NEW_STR(hexDigest);
+        php_blake2_bin2hex(ZSTR_VAL(hexDigest), hashOutput, (size_t)hashByteLength);
+        RETURN_NEW_STR(hexDigest);
 #else
         char *hexDigest = safe_emalloc((size_t)hashByteLength, 2, 1);
 
-        php_blake2_bin2hex(hexDigest, (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
+        php_blake2_bin2hex(hexDigest, hashOutput, (size_t)hashByteLength);
+        RETURN_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
 #endif
     }
-
-    efree(hashOutput);
 }
 
 PHP_FUNCTION(blake2_file)
 {
+    const size_t hashByteLength = BLAKE2B_OUTBYTES;
 #if ZEND_MODULE_API_NO >= 20151012
-    zend_long hashByteLength = BLAKE2B_OUTBYTES;
     size_t dataByteLength;
 #else
-    long hashByteLength = BLAKE2B_OUTBYTES;
     int dataByteLength;
 #endif
-
     char *data;
 #if defined(PHP_VERSION_ID) && PHP_VERSION_ID >= 80000
     bool rawOutput = false;
 #else
     zend_bool rawOutput = 0;
 #endif
-
     php_stream *stream;
     ssize_t n;
     char buf[1024];
-
     blake2b_state S[1];
+    unsigned char hashOutput[BLAKE2B_OUTBYTES];
 
 #if ZEND_MODULE_API_NO >= 20151012
     if (zend_parse_parameters(ZEND_NUM_ARGS(), "p|b", &data, &dataByteLength, &rawOutput) == FAILURE) {
@@ -318,11 +323,8 @@ PHP_FUNCTION(blake2_file)
         RETURN_FALSE;
     }
 
-    char *hashOutput = (char *)emalloc((size_t)hashByteLength);
-
-    if (blake2b_init(S, (size_t)hashByteLength) != 0) {
+    if (blake2b_init(S, hashByteLength) != 0) {
         php_stream_close(stream);
-        efree(hashOutput);
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
         RETURN_FALSE;
     }
@@ -330,7 +332,6 @@ PHP_FUNCTION(blake2_file)
     while ((n = (ssize_t)php_stream_read(stream, buf, sizeof(buf))) > 0) {
         if (blake2b_update(S, (const uint8_t *)buf, (size_t)n) != 0) {
             php_stream_close(stream);
-            efree(hashOutput);
             zend_error(E_WARNING, "Error generating BLAKE2 hash");
             RETURN_FALSE;
         }
@@ -339,35 +340,31 @@ PHP_FUNCTION(blake2_file)
     php_stream_close(stream);
 
     if (n < 0) {
-        efree(hashOutput);
         RETURN_FALSE;
     }
 
-    if (blake2b_final(S, hashOutput, (size_t)hashByteLength) != 0) {
-        efree(hashOutput);
+    if (blake2b_final(S, hashOutput, hashByteLength) != 0) {
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
         RETURN_FALSE;
     }
 
     if (rawOutput) {
 #if ZEND_MODULE_API_NO >= 20151012
-        RETVAL_STRINGL(hashOutput, (size_t)hashByteLength);
+        RETURN_STRINGL((char *)hashOutput, hashByteLength);
 #else
-        RETVAL_STRINGL(hashOutput, (int)hashByteLength, 1);
+        RETURN_STRINGL((char *)hashOutput, (int)hashByteLength, 1);
 #endif
     } else {
 #if ZEND_MODULE_API_NO >= 20151012
-        zend_string *hexDigest = zend_string_alloc((size_t)hashByteLength * 2, 0);
+        zend_string *hexDigest = zend_string_alloc(hashByteLength * 2, 0);
 
-        php_blake2_bin2hex(ZSTR_VAL(hexDigest), (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_NEW_STR(hexDigest);
+        php_blake2_bin2hex(ZSTR_VAL(hexDigest), hashOutput, hashByteLength);
+        RETURN_NEW_STR(hexDigest);
 #else
-        char *hexDigest = safe_emalloc((size_t)hashByteLength, 2, 1);
+        char *hexDigest = safe_emalloc(hashByteLength, 2, 1);
 
-        php_blake2_bin2hex(hexDigest, (const unsigned char *)hashOutput, (size_t)hashByteLength);
-        RETVAL_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
+        php_blake2_bin2hex(hexDigest, hashOutput, hashByteLength);
+        RETURN_STRINGL(hexDigest, (int)(hashByteLength * 2), 0);
 #endif
     }
-
-    efree(hashOutput);
 }
