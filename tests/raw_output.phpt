@@ -52,6 +52,9 @@ $fileRaw = blake2_file($sample, true);
 if (strlen($fileRaw) !== 64 || bin2hex($fileRaw) !== $fileHex) {
     echo "MISMATCH blake2_file raw\n";
 }
+if (blake2b_file($sample, true) !== $fileRaw || blake2b_file($sample, false) !== $fileHex) {
+    echo "MISMATCH blake2b_file raw\n";
+}
 if (b2sum($sample, true) !== $fileRaw || b2sum($sample, false) !== $fileHex) {
     echo "MISMATCH b2sum raw\n";
 }

@@ -11,7 +11,7 @@
 #define PHP_BLAKE2_VERSION "0.1.0"
 
 #if defined(PHP_VERSION_ID) && PHP_VERSION_ID >= 80000
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_blake2, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_blake2b, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
     ZEND_ARG_TYPE_INFO(0, str, IS_STRING, 0)
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, outputSize, IS_LONG, 0, "64")
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, key, IS_STRING, 0, "\"\"")
@@ -25,12 +25,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_blake2s, 0, 1, MAY_BE_STRING|MAY
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, rawOutput, _IS_BOOL, 0, "false")
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_blake2_file, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_blake2b_file, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
     ZEND_ARG_TYPE_INFO(0, filename, IS_STRING, 0)
     ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, rawOutput, _IS_BOOL, 0, "false")
 ZEND_END_ARG_INFO()
 #else
-ZEND_BEGIN_ARG_INFO_EX(arginfo_blake2, 0, 0, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_blake2b, 0, 0, 1)
     ZEND_ARG_INFO(0, str)
     ZEND_ARG_INFO(0, outputSize)
     ZEND_ARG_INFO(0, key)
@@ -44,18 +44,19 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_blake2s, 0, 0, 1)
     ZEND_ARG_INFO(0, rawOutput)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_blake2_file, 0, 0, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_blake2b_file, 0, 0, 1)
     ZEND_ARG_INFO(0, filename)
     ZEND_ARG_INFO(0, rawOutput)
 ZEND_END_ARG_INFO()
 #endif
 
 static const zend_function_entry blake2_functions[] = {
-    PHP_FE(blake2, arginfo_blake2)
-    PHP_FALIAS(blake2b, blake2, arginfo_blake2)
+    PHP_FE(blake2b, arginfo_blake2b)
+    PHP_FALIAS(blake2, blake2b, arginfo_blake2b)
     PHP_FE(blake2s, arginfo_blake2s)
-    PHP_FE(blake2_file, arginfo_blake2_file)
-    PHP_FALIAS(b2sum, blake2_file, arginfo_blake2_file)
+    PHP_FE(blake2b_file, arginfo_blake2b_file)
+    PHP_FALIAS(blake2_file, blake2b_file, arginfo_blake2b_file)
+    PHP_FALIAS(b2sum, blake2b_file, arginfo_blake2b_file)
     PHP_FE_END
 };
 
@@ -109,7 +110,7 @@ ZEND_TSRMLS_CACHE_DEFINE()
 ZEND_GET_MODULE(blake2)
 #endif
 
-PHP_FUNCTION(blake2)
+PHP_FUNCTION(blake2b)
 {
 #if ZEND_MODULE_API_NO >= 20151012
     zend_long hashByteLength = BLAKE2B_OUTBYTES;
@@ -287,7 +288,7 @@ PHP_FUNCTION(blake2s)
     }
 }
 
-PHP_FUNCTION(blake2_file)
+PHP_FUNCTION(blake2b_file)
 {
     const size_t hashByteLength = BLAKE2B_OUTBYTES;
 #if ZEND_MODULE_API_NO >= 20151012

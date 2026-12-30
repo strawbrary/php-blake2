@@ -20,6 +20,11 @@ $specs = array(
         'types' => array('string', 'int', 'string', 'bool'),
         'defaults' => array(1 => 32, 2 => '', 3 => false),
     ),
+    'blake2b_file' => array(
+        'params' => array('filename', 'rawOutput'),
+        'types' => array('string', 'bool'),
+        'defaults' => array(1 => false),
+    ),
     'blake2_file' => array(
         'params' => array('filename', 'rawOutput'),
         'types' => array('string', 'bool'),
@@ -90,6 +95,9 @@ if (PHP_VERSION_ID >= 80000) {
     if (bin2hex(eval('return blake2s("Hello world", rawOutput: true);')) !== blake2s('Hello world')) {
         echo "BAD NAMED ARG blake2s\n";
     }
+    if (bin2hex(eval('return blake2b_file($sample, rawOutput: true);')) !== blake2b_file($sample)) {
+        echo "BAD NAMED ARG blake2b_file\n";
+    }
     if (bin2hex(eval('return blake2_file($sample, rawOutput: true);')) !== blake2_file($sample)) {
         echo "BAD NAMED ARG blake2_file\n";
     }
@@ -103,6 +111,7 @@ echo "OK\n";
 blake2:str,outputSize,key,rawOutput
 blake2b:str,outputSize,key,rawOutput
 blake2s:str,outputSize,key,rawOutput
+blake2b_file:filename,rawOutput
 blake2_file:filename,rawOutput
 b2sum:filename,rawOutput
 OK
