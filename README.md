@@ -1,72 +1,115 @@
 PHP BLAKE2 Extension
 ============================
 
-[![Build Status](https://travis-ci.org/strawbrary/php-blake2.svg?branch=master)](https://travis-ci.org/strawbrary/php-blake2)
+[![CI](https://github.com/strawbrary/php-blake2/actions/workflows/ci.yml/badge.svg)](https://github.com/strawbrary/php-blake2/actions/workflows/ci.yml)
 
-BLAKE2 is an improved version of BLAKE, one the finalists in the NIST SHA-3 competition. Like BLAKE or SHA-3, BLAKE2 offers the highest security, yet is fast as MD5 on 64-bit platforms and requires at least 33% less RAM than SHA-2 or SHA-3 on low-end systems. This implementation uses the BLAKE2b variant of the algorithm which is optimized for 64-bit systems. The algorithm was designed by Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn, and Christian Winnerlein.
+BLAKE2 is an improved version of BLAKE, one the finalists in the NIST SHA-3 competition. Like BLAKE or SHA-3, BLAKE2 offers the highest security, yet is fast as MD5 on 64-bit platforms and requires at least 33% less RAM than SHA-2 or SHA-3 on low-end systems. This implementation uses the BLAKE2b variant of the algorithm which is optimized for 64-bit systems, as well as BLAKE2s for 32-bit platforms. The algorithm was designed by Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn, and Christian Winnerlein.
+
+> **Note:** PHP 7.2 and newer include native BLAKE2b support via `ext/sodium` (`sodium_crypto_generichash*()`). This extension remains useful when you need BLAKE2s (`blake2s()`), arbitrary 1–64 byte digest or key lengths, single-call `blake2_file()`/`b2sum()`, PHP < 7.2, or compatibility with existing `blake2*()` code.
 
 Installation
 ------------
+
+### Linux / macOS
 Clone the repository and compile it:
 ```sh
-$ git clone git@github.com:strawbrary/php-blake2.git
-$ cd php-blake2
-$ phpize
-$ ./configure --enable-blake2
-$ make && sudo make install
+git clone https://github.com/strawbrary/php-blake2.git
+cd php-blake2
+phpize
+./configure --enable-blake2
+make
+make test # optional
+make install # use sudo make install if installing into a system PHP directory
 ```
 
-Enable the extension by adding the following line to your php.ini file:
+Enable the extension by adding the following line to your `php.ini` file:
 
-```sh
+```ini
 extension=blake2.so
 ```
 
-You may need to restart your web server to load the extension.
+You may need to restart your web server / PHP-FPM to load the extension. You can verify it is loaded by running `php -m` (look for `BLAKE2`).
+
+### Windows
+
+#### Prebuilt DLLs
+Tagged releases attach prebuilt `php_blake2.dll` archives for PHP 8.1–8.5 (`x64`/`x86`, `ts`/`nts`) on the [GitHub Releases](https://github.com/strawbrary/php-blake2/releases) page. Download the archive that matches your PHP installation's **PHP major.minor version**, **thread safety** (`ts` vs `nts`), **Visual C++ toolset** (`vs16` / `vs17`), and **architecture** (`x64` vs `x86`), copy `php_blake2.dll` into PHP's `ext\` directory, and enable it in `php.ini`.
+
+#### Building from Source (PHP SDK)
+1. Check your installed PHP build parameters with `php -i` and note:
+   * **PHP Version** (e.g., `8.3`)
+   * **Architecture** (`x64` or `x86`)
+   * **Thread Safety** (`enabled` = `ts`, `disabled` = `nts`)
+   * **Compiler** (e.g., `Visual C++ 2019` = `vs16` for PHP 8.0–8.3, `Visual C++ 2022` = `vs17` for PHP 8.4–8.5, `Visual C++ 2026` = `vs18` for PHP 8.6+)
+1. Install **Visual Studio** (or **Build Tools for Visual Studio**) with the **Desktop development with C++** workload matching your PHP compiler toolset.
+1. Download [php-sdk-binary-tools](https://github.com/php/php-sdk-binary-tools) and the matching **PHP Development Pack** (`php-devel-pack-<version>[-nts]-Win32-<vs16|vs17|vs18>-<x64|x86>.zip`, omitting `-nts` for Thread Safe builds) from [windows.php.net/download](https://windows.php.net/download/).
+1. Open the PHP SDK shell matching your compiler and architecture (for example `phpsdk-vs16-x64.bat` or `phpsdk-vs17-x64.bat`), add the extracted `php-devel-pack` directory (and your PHP binary directory) to `PATH`, and run (replace `C:\path\to\php` with your PHP installation directory; `--with-prefix` may be omitted only if PHP is installed in `C:\php`):
+
+```bat
+git clone https://github.com/strawbrary/php-blake2.git
+cd php-blake2
+phpize
+configure --enable-blake2 --with-prefix=C:\path\to\php
+nmake
+set NO_INTERACTION=1
+nmake test TESTS=tests
+```
+
+1. Copy the compiled `php_blake2.dll` (from `x64\Release_TS\` for x64 TS, `x64\Release\` for x64 NTS, or `Release_TS\` / `Release\` for x86) into your PHP `ext\` directory.
+1. In your `php.ini`, ensure `extension_dir = "ext"` is uncommented and enable the extension:
+
+```ini
+extension_dir = "ext"
+
+; PHP 7.2+
+extension=blake2
+
+; PHP 7.1 and earlier
+; extension=php_blake2.dll
+```
+
+Restart your web server / PHP FastCGI service and verify with `php -m` (look for `BLAKE2`).
 
 
 Usage
 ----
 ```php
-string blake2 ( string $str [, int $outputSize = 64, string $key, bool $rawOutput = false ] )
+string|false blake2 ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
 ```
 
-* $str: The string to hash
-* $outputSize: The length of the output hash (can be between 1 and 64)
-* $key: Turns the output into a keyed hash using the specified key
-* $rawOutput: If set to true, then the hash is returned in raw binary format
-
-* Return value: A hex string containing the BLAKE2 hash of the input string
+* `$str`: The string to hash
+* `$outputSize`: The length of the output hash in bytes (between `1` and `64`; defaults to `64`)
+* `$key`: Turns the output into a keyed hash using the specified key (up to `64` bytes; empty string for unkeyed)
+* `$rawOutput`: If set to `true`, then the hash is returned in raw binary format
+* Return value: A hex (or raw binary) string containing the BLAKE2b hash of the input string, or `false` (with an `E_WARNING`) on invalid lengths or hashing errors
 
 ```php
-string blake2b ( string $str [, int $outputSize = 64, string $key, bool $rawOutput = false ] )
+string|false blake2b ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
 ```
 
 is an alias to `blake2`
 
 
 ```php
-string blake2s ( string $str [, int $outputSize = 32, string $key, bool $rawOutput = false ] )
+string|false blake2s ( string $str [, int $outputSize = 32, string $key = "", bool $rawOutput = false ] )
 ```
 
-* $str: The string to hash
-* $outputSize: The length of the output hash (can be between 1 and 32)
-* $key: Turns the output into a keyed hash using the specified key
-* $rawOutput: If set to true, then the hash is returned in raw binary format
-
-* Return value: A hex string containing the BLAKE2s hash of the input string
+* `$str`: The string to hash
+* `$outputSize`: The length of the output hash in bytes (between `1` and `32`; defaults to `32`)
+* `$key`: Turns the output into a keyed hash using the specified key (up to `32` bytes; empty string for unkeyed)
+* `$rawOutput`: If set to `true`, then the hash is returned in raw binary format
+* Return value: A hex (or raw binary) string containing the BLAKE2s hash of the input string, or `false` (with an `E_WARNING`) on invalid lengths or hashing errors
 
 ```php
-string blake2_file ( string $filename [, bool $rawOutput = false ] )
+string|false blake2_file ( string $filename [, bool $rawOutput = false ] )
 ```
 
-* $filename: The filename of the file to hash
-* $rawOutput: If set to true, then the hash is returned in raw binary format
-
-* Return value: A hex string containing the BLAKE2 hash of the input file
+* `$filename`: The filename of the file to hash
+* `$rawOutput`: If set to `true`, then the hash is returned in raw binary format
+* Return value: A hex (or raw binary) string containing the BLAKE2b hash of the input file, or `false` on read or hashing errors
 
 ```php
-string b2sum ( string $filename [, bool $rawOutput = false ] )
+string|false b2sum ( string $filename [, bool $rawOutput = false ] )
 ```
 
 is an alias to `blake2_file`
