@@ -4,6 +4,10 @@
 
 #include "php.h"
 #include "ext/standard/info.h"
+#if defined(PHP_VERSION_ID) && PHP_VERSION_ID >= 70400
+#define PHP_BLAKE2_ENABLE_HASH_EXT 1
+#include "ext/hash/php_hash.h"
+#endif
 #include "blake2.h"
 #include "php_blake2.h"
 
@@ -72,6 +76,164 @@ static void php_blake2_bin2hex(char *out, const unsigned char *in, size_t in_len
     out[2 * in_len] = '\0';
 }
 
+#ifdef PHP_BLAKE2_ENABLE_HASH_EXT
+#if PHP_VERSION_ID >= 80100
+#define PHP_BLAKE2_HASH_INIT_PROTO(name) static void name(void *context, HashTable *args)
+#define PHP_BLAKE2_HASH_INIT_UNUSED() ((void)args)
+#else
+#define PHP_BLAKE2_HASH_INIT_PROTO(name) static void name(void *context)
+#define PHP_BLAKE2_HASH_INIT_UNUSED() ((void)0)
+#endif
+
+#define PHP_BLAKE2B_DEFINE_HASH_INIT(name, outlen) \
+PHP_BLAKE2_HASH_INIT_PROTO(name) \
+{ \
+    PHP_BLAKE2_HASH_INIT_UNUSED(); \
+    (void)blake2b_init((blake2b_state *)context, (outlen)); \
+}
+
+#define PHP_BLAKE2S_DEFINE_HASH_INIT(name, outlen) \
+PHP_BLAKE2_HASH_INIT_PROTO(name) \
+{ \
+    PHP_BLAKE2_HASH_INIT_UNUSED(); \
+    (void)blake2s_init((blake2s_state *)context, (outlen)); \
+}
+
+PHP_BLAKE2B_DEFINE_HASH_INIT(php_blake2b_512_hash_init, 64)
+PHP_BLAKE2B_DEFINE_HASH_INIT(php_blake2b_384_hash_init, 48)
+PHP_BLAKE2B_DEFINE_HASH_INIT(php_blake2b_256_hash_init, 32)
+PHP_BLAKE2S_DEFINE_HASH_INIT(php_blake2s_256_hash_init, 32)
+PHP_BLAKE2S_DEFINE_HASH_INIT(php_blake2s_224_hash_init, 28)
+PHP_BLAKE2S_DEFINE_HASH_INIT(php_blake2s_160_hash_init, 20)
+PHP_BLAKE2S_DEFINE_HASH_INIT(php_blake2s_128_hash_init, 16)
+
+static void php_blake2b_hash_update(void *context, const unsigned char *input, size_t len)
+{
+    (void)blake2b_update((blake2b_state *)context, input, len);
+}
+
+static void php_blake2s_hash_update(void *context, const unsigned char *input, size_t len)
+{
+    (void)blake2s_update((blake2s_state *)context, input, len);
+}
+
+static void php_blake2b_hash_final(unsigned char *digest, void *context)
+{
+    blake2b_state *state = (blake2b_state *)context;
+
+    (void)blake2b_final(state, digest, state->outlen);
+#ifdef ZEND_SECURE_ZERO
+    ZEND_SECURE_ZERO(state, sizeof(*state));
+#else
+    memset(state, 0, sizeof(*state));
+#endif
+}
+
+static void php_blake2s_hash_final(unsigned char *digest, void *context)
+{
+    blake2s_state *state = (blake2s_state *)context;
+
+    (void)blake2s_final(state, digest, state->outlen);
+#ifdef ZEND_SECURE_ZERO
+    ZEND_SECURE_ZERO(state, sizeof(*state));
+#else
+    memset(state, 0, sizeof(*state));
+#endif
+}
+
+#if PHP_VERSION_ID >= 80400
+static zend_result php_blake2_hash_copy(const void *ops, const void *orig_context, void *dest_context)
+#else
+static int php_blake2_hash_copy(const void *ops, void *orig_context, void *dest_context)
+#endif
+{
+    const php_hash_ops *hash_ops = (const php_hash_ops *)ops;
+
+    memcpy(dest_context, orig_context, hash_ops->context_size);
+    return SUCCESS;
+}
+
+#if PHP_VERSION_ID >= 80000
+#define PHP_BLAKE2_DEFINE_HASH_OPS(sym, algo_name, init_fn, update_fn, final_fn, digest_bytes, block_bytes, ctx_type) \
+static const php_hash_ops sym = { \
+    .algo = algo_name, \
+    .hash_init = init_fn, \
+    .hash_update = update_fn, \
+    .hash_final = final_fn, \
+    .hash_copy = php_blake2_hash_copy, \
+    .hash_serialize = NULL, \
+    .hash_unserialize = NULL, \
+    .serialize_spec = NULL, \
+    .digest_size = (digest_bytes), \
+    .block_size = (block_bytes), \
+    .context_size = sizeof(ctx_type), \
+    .is_crypto = 1 \
+}
+#else
+#define PHP_BLAKE2_DEFINE_HASH_OPS(sym, algo_name, init_fn, update_fn, final_fn, digest_bytes, block_bytes, ctx_type) \
+static const php_hash_ops sym = { \
+    init_fn, \
+    update_fn, \
+    final_fn, \
+    php_blake2_hash_copy, \
+    (digest_bytes), \
+    (block_bytes), \
+    sizeof(ctx_type), \
+    1 \
+}
+#endif
+
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2b_ops, "blake2b", php_blake2b_512_hash_init, php_blake2b_hash_update, php_blake2b_hash_final, 64, BLAKE2B_BLOCKBYTES, blake2b_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2b_512_ops, "blake2b-512", php_blake2b_512_hash_init, php_blake2b_hash_update, php_blake2b_hash_final, 64, BLAKE2B_BLOCKBYTES, blake2b_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2b_384_ops, "blake2b-384", php_blake2b_384_hash_init, php_blake2b_hash_update, php_blake2b_hash_final, 48, BLAKE2B_BLOCKBYTES, blake2b_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2b_256_ops, "blake2b-256", php_blake2b_256_hash_init, php_blake2b_hash_update, php_blake2b_hash_final, 32, BLAKE2B_BLOCKBYTES, blake2b_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2s_ops, "blake2s", php_blake2s_256_hash_init, php_blake2s_hash_update, php_blake2s_hash_final, 32, BLAKE2S_BLOCKBYTES, blake2s_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2s_256_ops, "blake2s-256", php_blake2s_256_hash_init, php_blake2s_hash_update, php_blake2s_hash_final, 32, BLAKE2S_BLOCKBYTES, blake2s_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2s_224_ops, "blake2s-224", php_blake2s_224_hash_init, php_blake2s_hash_update, php_blake2s_hash_final, 28, BLAKE2S_BLOCKBYTES, blake2s_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2s_160_ops, "blake2s-160", php_blake2s_160_hash_init, php_blake2s_hash_update, php_blake2s_hash_final, 20, BLAKE2S_BLOCKBYTES, blake2s_state);
+PHP_BLAKE2_DEFINE_HASH_OPS(php_hash_blake2s_128_ops, "blake2s-128", php_blake2s_128_hash_init, php_blake2s_hash_update, php_blake2s_hash_final, 16, BLAKE2S_BLOCKBYTES, blake2s_state);
+
+static void php_blake2_register_hash_algo(const char *name, const php_hash_ops *ops)
+{
+    size_t name_len = strlen(name);
+#if PHP_VERSION_ID >= 80000
+    zend_string *algo = zend_string_init(name, name_len, 1);
+
+    if (php_hash_fetch_ops(algo) == NULL) {
+        php_hash_register_algo(name, ops);
+    }
+    zend_string_release(algo);
+#else
+    if (php_hash_fetch_ops(name, name_len) == NULL) {
+        php_hash_register_algo(name, ops);
+    }
+#endif
+}
+
+PHP_MINIT_FUNCTION(blake2)
+{
+    (void)type;
+    (void)module_number;
+
+    php_blake2_register_hash_algo("blake2b", &php_hash_blake2b_ops);
+    php_blake2_register_hash_algo("blake2b-512", &php_hash_blake2b_512_ops);
+    php_blake2_register_hash_algo("blake2b-384", &php_hash_blake2b_384_ops);
+    php_blake2_register_hash_algo("blake2b-256", &php_hash_blake2b_256_ops);
+    php_blake2_register_hash_algo("blake2s", &php_hash_blake2s_ops);
+    php_blake2_register_hash_algo("blake2s-256", &php_hash_blake2s_256_ops);
+    php_blake2_register_hash_algo("blake2s-224", &php_hash_blake2s_224_ops);
+    php_blake2_register_hash_algo("blake2s-160", &php_hash_blake2s_160_ops);
+    php_blake2_register_hash_algo("blake2s-128", &php_hash_blake2s_128_ops);
+
+    return SUCCESS;
+}
+
+static const zend_module_dep blake2_deps[] = {
+    ZEND_MOD_REQUIRED("hash")
+    ZEND_MOD_END
+};
+#endif
+
 #if defined(ZTS) && defined(COMPILE_DL_BLAKE2) && defined(ZEND_ENABLE_STATIC_TSRMLS_CACHE) && defined(ZEND_MODULE_API_NO) && ZEND_MODULE_API_NO >= 20151012
 PHP_RINIT_FUNCTION(blake2)
 {
@@ -83,12 +245,20 @@ PHP_RINIT_FUNCTION(blake2)
 #endif
 
 zend_module_entry blake2_module_entry = {
-#if ZEND_MODULE_API_NO >= 20010901
+#ifdef PHP_BLAKE2_ENABLE_HASH_EXT
+    STANDARD_MODULE_HEADER_EX,
+    NULL,
+    blake2_deps,
+#elif ZEND_MODULE_API_NO >= 20010901
     STANDARD_MODULE_HEADER,
 #endif
     PHP_BLAKE2_NAME,
     blake2_functions,
+#ifdef PHP_BLAKE2_ENABLE_HASH_EXT
+    PHP_MINIT(blake2),
+#else
     NULL,
+#endif
     NULL,
 #if defined(ZTS) && defined(COMPILE_DL_BLAKE2) && defined(ZEND_ENABLE_STATIC_TSRMLS_CACHE) && defined(ZEND_MODULE_API_NO) && ZEND_MODULE_API_NO >= 20151012
     PHP_RINIT(blake2),

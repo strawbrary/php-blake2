@@ -5,7 +5,7 @@ PHP BLAKE2 Extension
 
 BLAKE2 is an improved version of BLAKE, one the finalists in the NIST SHA-3 competition. Like BLAKE or SHA-3, BLAKE2 offers the highest security, yet is fast as MD5 on 64-bit platforms and requires at least 33% less RAM than SHA-2 or SHA-3 on low-end systems. This implementation uses the BLAKE2b variant of the algorithm which is optimized for 64-bit systems, as well as BLAKE2s for 32-bit platforms. The algorithm was designed by Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn, and Christian Winnerlein.
 
-> **Note:** PHP 7.2 and newer include native BLAKE2b support via `ext/sodium` (`sodium_crypto_generichash*()`). This extension remains useful when you need BLAKE2s (`blake2s()`), arbitrary 1–64 byte digest or key lengths, single-call `blake2b_file()`/`blake2_file()`/`b2sum()`, PHP < 7.2, or compatibility with existing `blake2*()` code.
+> **Note:** PHP 7.2 and newer include native BLAKE2b support via `ext/sodium` (`sodium_crypto_generichash*()`). This extension remains useful when you need PHP `ext/hash` integration (`hash()`, `hash_file()`, `hash_init()`, `hash_hmac()`, `hash_pbkdf2()`, `hash_hkdf()`), BLAKE2s (`blake2s()`), arbitrary 1–64 byte digest or key lengths, single-call `blake2b_file()`/`blake2_file()`/`b2sum()`, PHP < 7.2, or compatibility with existing `blake2*()` code.
 
 Installation
 ------------
@@ -116,6 +116,21 @@ string|false b2sum ( string $filename [, bool $rawOutput = false ] )
 are aliases to `blake2b_file`
 
 
+### PHP `ext/hash` Integration (PHP 7.4+)
+
+On PHP 7.4 and newer, loading this extension registers unkeyed BLAKE2b and BLAKE2s algorithms with PHP's standard `ext/hash` framework (`hash_algos()`, `hash_hmac_algos()`, `hash()`, `hash_file()`, `hash_init()`, `hash_update()`, `hash_update_stream()`, `hash_update_file()`, `hash_copy()`, `hash_final()`, `hash_hmac()`, `hash_pbkdf2()`, and `hash_hkdf()`):
+
+* `blake2b` / `blake2b-512` (64-byte digest, 128-byte block)
+* `blake2b-384` (48-byte digest, 128-byte block)
+* `blake2b-256` (32-byte digest, 128-byte block)
+* `blake2s` / `blake2s-256` (32-byte digest, 64-byte block)
+* `blake2s-224` (28-byte digest, 64-byte block)
+* `blake2s-160` (20-byte digest, 64-byte block)
+* `blake2s-128` (16-byte digest, 64-byte block)
+
+> **Note on keyed hashing:** `ext/hash` algorithms use unkeyed BLAKE2 (`key = ""`). Calling `hash_hmac('blake2b', $data, $key)` computes standard RFC 2104 HMAC-BLAKE2b, which differs from BLAKE2's native keyed mode `blake2b($data, 64, $key)`.
+
+
 Examples
 --------
 ```php
@@ -148,6 +163,16 @@ echo b2sum('tests/sample.txt');
 ```
 
 Outputs : a61b779ff667fbcc4775cbb02cd0763b9b5312fe6359a44a003f582ce6897c81a38a876122ce91dfec547d582fe269f6ea9bd291b60bccf95006dac10a4316f2
+
+```php
+echo hash('blake2b-256', 'Hello world');
+echo hash_file('blake2b', 'tests/sample.txt');
+
+$ctx = hash_init('blake2s');
+hash_update($ctx, 'Hello ');
+hash_update($ctx, 'world');
+echo hash_final($ctx);
+```
 
 More Info
 ---------
