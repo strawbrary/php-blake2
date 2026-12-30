@@ -1,6 +1,42 @@
 ARG_ENABLE("blake2", "Enable BLAKE2 support", "no");
+ARG_ENABLE("blake2-simd", "Enable BLAKE2 SIMD optimizations", "yes");
 
 if (PHP_BLAKE2 != "no") {
+    var blake2_cflags = '/DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 /I"' + configure_module_dirname + '" /I"' + configure_module_dirname + '\\simd"';
+    var blake2_arch = (typeof TARGET_ARCH === 'string' && TARGET_ARCH.length > 0) ? TARGET_ARCH.toLowerCase() : (X64 ? 'x64' : 'x86');
+    var blake2_use_x86_simd = (PHP_BLAKE2_SIMD != "no" && (blake2_arch == "x64" || blake2_arch == "x86"));
+
     AC_DEFINE("HAVE_BLAKE2", 1, "BLAKE2 support enabled");
-    EXTENSION("blake2", "php_blake2.c blake2b-ref.c blake2s-ref.c", PHP_BLAKE2_SHARED, "/DZEND_ENABLE_STATIC_TSRMLS_CACHE=1");
+
+    if (PHP_BLAKE2_SIMD == "no") {
+        AC_DEFINE("BLAKE2_DISABLE_SIMD", 1, "Disable BLAKE2 SIMD dispatch");
+        blake2_cflags += " /DBLAKE2_DISABLE_SIMD=1";
+    } else if (blake2_use_x86_simd) {
+        AC_DEFINE("BLAKE2_HAVE_SSE2", 1, "Have BLAKE2 SSE2 support");
+        AC_DEFINE("BLAKE2_HAVE_SSSE3", 1, "Have BLAKE2 SSSE3 support");
+        AC_DEFINE("BLAKE2_HAVE_SSE41", 1, "Have BLAKE2 SSE4.1 support");
+        AC_DEFINE("BLAKE2_HAVE_AVX", 1, "Have BLAKE2 AVX support");
+        blake2_cflags += " /DBLAKE2_HAVE_SSE2=1 /DBLAKE2_HAVE_SSSE3=1 /DBLAKE2_HAVE_SSE41=1 /DBLAKE2_HAVE_AVX=1";
+
+        if (blake2_arch == "x64") {
+            AC_DEFINE("BLAKE2_HAVE_AVX2", 1, "Have BLAKE2 AVX2 support");
+            blake2_cflags += " /DBLAKE2_HAVE_AVX2=1";
+        }
+    }
+
+    EXTENSION("blake2", "php_blake2.c blake2b-ref.c blake2s-ref.c blake2-dispatch.c", PHP_BLAKE2_SHARED, blake2_cflags);
+    if (typeof ADD_EXTENSION_DEP === "function") {
+        ADD_EXTENSION_DEP("blake2", "hash", true);
+    }
+
+    if (blake2_use_x86_simd) {
+        ADD_SOURCES(configure_module_dirname + "\\simd", "blake2_sse2.c blake2_ssse3.c blake2_sse41.c", "blake2", "blake2_simd");
+        ADD_SOURCES(configure_module_dirname + "\\simd\\avx", "blake2_avx.c", "blake2", "blake2_simd_avx");
+        ADD_FLAG("CFLAGS_BD_BLAKE2_SIMD_AVX", "/arch:AVX");
+
+        if (blake2_arch == "x64") {
+            ADD_SOURCES(configure_module_dirname + "\\simd\\avx2", "blake2b_avx2.c", "blake2", "blake2_simd_avx2");
+            ADD_FLAG("CFLAGS_BD_BLAKE2_SIMD_AVX2", "/arch:AVX2");
+        }
+    }
 }

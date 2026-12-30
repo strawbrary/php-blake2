@@ -1,4 +1,5 @@
 .deps
+*.dep
 .libs/
 Makefile
 Makefile.fragments
@@ -7,9 +8,8 @@ Makefile.objects
 acinclude.m4
 aclocal.m4
 autom4te.cache/
-blake2.la
-blake2b-ref.lo
-blake2s-ref.lo
+*.la
+*.lo
 build/
 config.guess
 config.h
@@ -27,5 +27,4 @@ missing
 mkinstalldirs
 modules/
 include/
-php_blake2.lo
 run-tests.php

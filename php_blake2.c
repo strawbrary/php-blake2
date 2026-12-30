@@ -9,6 +9,7 @@
 #include "ext/hash/php_hash.h"
 #endif
 #include "blake2.h"
+#include "blake2-dispatch.h"
 #include "php_blake2.h"
 
 #define PHP_BLAKE2_NAME "BLAKE2"
@@ -89,14 +90,14 @@ static void php_blake2_bin2hex(char *out, const unsigned char *in, size_t in_len
 PHP_BLAKE2_HASH_INIT_PROTO(name) \
 { \
     PHP_BLAKE2_HASH_INIT_UNUSED(); \
-    (void)blake2b_init((blake2b_state *)context, (outlen)); \
+    (void)php_blake2b_init((blake2b_state *)context, (outlen)); \
 }
 
 #define PHP_BLAKE2S_DEFINE_HASH_INIT(name, outlen) \
 PHP_BLAKE2_HASH_INIT_PROTO(name) \
 { \
     PHP_BLAKE2_HASH_INIT_UNUSED(); \
-    (void)blake2s_init((blake2s_state *)context, (outlen)); \
+    (void)php_blake2s_init((blake2s_state *)context, (outlen)); \
 }
 
 PHP_BLAKE2B_DEFINE_HASH_INIT(php_blake2b_512_hash_init, 64)
@@ -109,19 +110,19 @@ PHP_BLAKE2S_DEFINE_HASH_INIT(php_blake2s_128_hash_init, 16)
 
 static void php_blake2b_hash_update(void *context, const unsigned char *input, size_t len)
 {
-    (void)blake2b_update((blake2b_state *)context, input, len);
+    (void)php_blake2b_update((blake2b_state *)context, input, len);
 }
 
 static void php_blake2s_hash_update(void *context, const unsigned char *input, size_t len)
 {
-    (void)blake2s_update((blake2s_state *)context, input, len);
+    (void)php_blake2s_update((blake2s_state *)context, input, len);
 }
 
 static void php_blake2b_hash_final(unsigned char *digest, void *context)
 {
     blake2b_state *state = (blake2b_state *)context;
 
-    (void)blake2b_final(state, digest, state->outlen);
+    (void)php_blake2b_final(state, digest, state->outlen);
 #ifdef ZEND_SECURE_ZERO
     ZEND_SECURE_ZERO(state, sizeof(*state));
 #else
@@ -133,7 +134,7 @@ static void php_blake2s_hash_final(unsigned char *digest, void *context)
 {
     blake2s_state *state = (blake2s_state *)context;
 
-    (void)blake2s_final(state, digest, state->outlen);
+    (void)php_blake2s_final(state, digest, state->outlen);
 #ifdef ZEND_SECURE_ZERO
     ZEND_SECURE_ZERO(state, sizeof(*state));
 #else
@@ -210,11 +211,20 @@ static void php_blake2_register_hash_algo(const char *name, const php_hash_ops *
 #endif
 }
 
+static const zend_module_dep blake2_deps[] = {
+    ZEND_MOD_REQUIRED("hash")
+    ZEND_MOD_END
+};
+#endif
+
 PHP_MINIT_FUNCTION(blake2)
 {
     (void)type;
     (void)module_number;
 
+    php_blake2_dispatch_init();
+
+#ifdef PHP_BLAKE2_ENABLE_HASH_EXT
     php_blake2_register_hash_algo("blake2b", &php_hash_blake2b_ops);
     php_blake2_register_hash_algo("blake2b-512", &php_hash_blake2b_512_ops);
     php_blake2_register_hash_algo("blake2b-384", &php_hash_blake2b_384_ops);
@@ -224,15 +234,22 @@ PHP_MINIT_FUNCTION(blake2)
     php_blake2_register_hash_algo("blake2s-224", &php_hash_blake2s_224_ops);
     php_blake2_register_hash_algo("blake2s-160", &php_hash_blake2s_160_ops);
     php_blake2_register_hash_algo("blake2s-128", &php_hash_blake2s_128_ops);
+#endif
 
     return SUCCESS;
 }
 
-static const zend_module_dep blake2_deps[] = {
-    ZEND_MOD_REQUIRED("hash")
-    ZEND_MOD_END
-};
-#endif
+PHP_MINFO_FUNCTION(blake2)
+{
+    (void)zend_module;
+
+    php_info_print_table_start();
+    php_info_print_table_row(2, "BLAKE2 support", "enabled");
+    php_info_print_table_row(2, "Extension version", PHP_BLAKE2_VERSION);
+    php_info_print_table_row(2, "BLAKE2b backend", php_blake2b_backend_name());
+    php_info_print_table_row(2, "BLAKE2s backend", php_blake2s_backend_name());
+    php_info_print_table_end();
+}
 
 #if defined(ZTS) && defined(COMPILE_DL_BLAKE2) && defined(ZEND_ENABLE_STATIC_TSRMLS_CACHE) && defined(ZEND_MODULE_API_NO) && ZEND_MODULE_API_NO >= 20151012
 PHP_RINIT_FUNCTION(blake2)
@@ -254,11 +271,7 @@ zend_module_entry blake2_module_entry = {
 #endif
     PHP_BLAKE2_NAME,
     blake2_functions,
-#ifdef PHP_BLAKE2_ENABLE_HASH_EXT
     PHP_MINIT(blake2),
-#else
-    NULL,
-#endif
     NULL,
 #if defined(ZTS) && defined(COMPILE_DL_BLAKE2) && defined(ZEND_ENABLE_STATIC_TSRMLS_CACHE) && defined(ZEND_MODULE_API_NO) && ZEND_MODULE_API_NO >= 20151012
     PHP_RINIT(blake2),
@@ -266,7 +279,7 @@ zend_module_entry blake2_module_entry = {
     NULL,
 #endif
     NULL,
-    NULL,
+    PHP_MINFO(blake2),
 #if ZEND_MODULE_API_NO >= 20010901
     PHP_BLAKE2_VERSION,
 #endif
@@ -341,7 +354,7 @@ PHP_FUNCTION(blake2b)
         RETURN_FALSE;
     }
 
-    result = blake2b(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
+    result = php_blake2b(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
 
     if (result != 0) {
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
@@ -430,7 +443,7 @@ PHP_FUNCTION(blake2s)
         RETURN_FALSE;
     }
 
-    result = blake2s(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
+    result = php_blake2s(hashOutput, (size_t)hashByteLength, data, (size_t)dataByteLength, key, (size_t)keyLength);
 
     if (result != 0) {
         zend_error(E_WARNING, "Error generating BLAKE2s hash");
@@ -474,7 +487,7 @@ PHP_FUNCTION(blake2b_file)
 #endif
     php_stream *stream;
     ssize_t n;
-    char buf[1024];
+    BLAKE2_ALIGN(32) char buf[8192];
     blake2b_state S[1];
     unsigned char hashOutput[BLAKE2B_OUTBYTES];
 
@@ -494,14 +507,14 @@ PHP_FUNCTION(blake2b_file)
         RETURN_FALSE;
     }
 
-    if (blake2b_init(S, hashByteLength) != 0) {
+    if (php_blake2b_init(S, hashByteLength) != 0) {
         php_stream_close(stream);
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
         RETURN_FALSE;
     }
 
     while ((n = (ssize_t)php_stream_read(stream, buf, sizeof(buf))) > 0) {
-        if (blake2b_update(S, (const uint8_t *)buf, (size_t)n) != 0) {
+        if (php_blake2b_update(S, (const uint8_t *)buf, (size_t)n) != 0) {
             php_stream_close(stream);
             zend_error(E_WARNING, "Error generating BLAKE2 hash");
             RETURN_FALSE;
@@ -514,7 +527,7 @@ PHP_FUNCTION(blake2b_file)
         RETURN_FALSE;
     }
 
-    if (blake2b_final(S, hashOutput, hashByteLength) != 0) {
+    if (php_blake2b_final(S, hashOutput, hashByteLength) != 0) {
         zend_error(E_WARNING, "Error generating BLAKE2 hash");
         RETURN_FALSE;
     }
