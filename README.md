@@ -5,7 +5,7 @@ PHP BLAKE2 Extension
 
 BLAKE2 is an improved version of BLAKE, one the finalists in the NIST SHA-3 competition. Like BLAKE or SHA-3, BLAKE2 offers the highest security, yet is fast as MD5 on 64-bit platforms and requires at least 33% less RAM than SHA-2 or SHA-3 on low-end systems. This implementation uses the BLAKE2b variant of the algorithm which is optimized for 64-bit systems, as well as BLAKE2s for 32-bit platforms. The algorithm was designed by Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn, and Christian Winnerlein.
 
-> **Note:** PHP 7.2 and newer include native BLAKE2b support via `ext/sodium` (`sodium_crypto_generichash*()`). This extension remains useful when you need BLAKE2s (`blake2s()`), arbitrary 1–64 byte digest or key lengths, single-call `blake2_file()`/`b2sum()`, PHP < 7.2, or compatibility with existing `blake2*()` code.
+> **Note:** PHP 7.2 and newer include native BLAKE2b support via `ext/sodium` (`sodium_crypto_generichash*()`). This extension remains useful when you need BLAKE2s (`blake2s()`), arbitrary 1–64 byte digest or key lengths, single-call `blake2b_file()`/`blake2_file()`/`b2sum()`, PHP < 7.2, or compatibility with existing `blake2*()` code.
 
 Installation
 ------------
@@ -74,7 +74,7 @@ Restart your web server / PHP FastCGI service and verify with `php -m` (look for
 Usage
 ----
 ```php
-string|false blake2 ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
+string|false blake2b ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
 ```
 
 * `$str`: The string to hash
@@ -84,10 +84,10 @@ string|false blake2 ( string $str [, int $outputSize = 64, string $key = "", boo
 * Return value: A hex (or raw binary) string containing the BLAKE2b hash of the input string, or `false` (with an `E_WARNING`) on invalid lengths or hashing errors
 
 ```php
-string|false blake2b ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
+string|false blake2 ( string $str [, int $outputSize = 64, string $key = "", bool $rawOutput = false ] )
 ```
 
-is an alias to `blake2`
+is a backward-compatible alias to `blake2b`
 
 
 ```php
@@ -101,7 +101,7 @@ string|false blake2s ( string $str [, int $outputSize = 32, string $key = "", bo
 * Return value: A hex (or raw binary) string containing the BLAKE2s hash of the input string, or `false` (with an `E_WARNING`) on invalid lengths or hashing errors
 
 ```php
-string|false blake2_file ( string $filename [, bool $rawOutput = false ] )
+string|false blake2b_file ( string $filename [, bool $rawOutput = false ] )
 ```
 
 * `$filename`: The filename of the file to hash
@@ -109,28 +109,29 @@ string|false blake2_file ( string $filename [, bool $rawOutput = false ] )
 * Return value: A hex (or raw binary) string containing the BLAKE2b hash of the input file, or `false` on read or hashing errors
 
 ```php
+string|false blake2_file ( string $filename [, bool $rawOutput = false ] )
 string|false b2sum ( string $filename [, bool $rawOutput = false ] )
 ```
 
-is an alias to `blake2_file`
+are aliases to `blake2b_file`
 
 
 Examples
 --------
 ```php
-echo blake2('');
+echo blake2b('');
 ```
 
 786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce
 
 ```php
-echo blake2('Hello world', 20);
+echo blake2b('Hello world', 20);
 ```
 
 5ad31b81fc4dde5554e36af1e884d83ff5b24eb0
 
 ```php
-echo blake2('Hello world', 20, 'foobar');
+echo blake2b('Hello world', 20, 'foobar');
 ```
 
 5b4bbc84b59ab5d9146089b143fd52f38638dcac
