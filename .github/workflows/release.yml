@@ -49,10 +49,10 @@ jobs:
           REPORT_EXIT_STATUS: 1
           TEST_PHP_ARGS: -q --show-diff
         run: |
-          call phpize || exit /b %errorlevel%
-          call configure --enable-blake2 --with-prefix="${{ steps.setup-php-sdk.outputs.prefix }}" || exit /b %errorlevel%
-          nmake || exit /b %errorlevel%
-          nmake test TESTS=tests || exit /b %errorlevel%
+          call phpize || exit /b 1
+          call configure --enable-blake2 --with-prefix="${{ steps.setup-php-sdk.outputs.prefix }}" || exit /b 1
+          nmake || exit /b 1
+          nmake test TESTS=tests || exit /b 1
 
       - name: Verify and package Windows DLL archive
         shell: pwsh
@@ -78,6 +78,23 @@ jobs:
           $digest2s = & $php -n -d "extension=$dll" -r "echo blake2s('');"
           if ($LASTEXITCODE -ne 0 -or $digest2s -ne "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9") {
             throw "Unexpected BLAKE2s digest (exit $LASTEXITCODE): $digest2s"
+          }
+          $ri = (& $php -n -d "extension=$dll" --ri blake2) -join "`n"
+          Write-Host $ri
+          if ($LASTEXITCODE -ne 0) {
+            throw "php --ri blake2 failed (exit $LASTEXITCODE)"
+          }
+          if ('${{ matrix.arch }}' -eq 'x64') {
+            if ($ri -notmatch '(?m)^BLAKE2b backend => (avx2|avx|sse41|ssse3)\r?$') {
+              throw "Expected x64 SIMD backend for BLAKE2b, got:`n$ri"
+            }
+          } else {
+            if ($ri -notmatch '(?m)^BLAKE2b backend => (avx|sse41|ssse3|sse2)\r?$') {
+              throw "Expected x86 SIMD backend for BLAKE2b, got:`n$ri"
+            }
+          }
+          if ($ri -notmatch '(?m)^BLAKE2s backend => (avx|sse41|ssse3|sse2)\r?$') {
+            throw "Expected SIMD backend for BLAKE2s, got:`n$ri"
           }
 
           $rawRef = $env:GITHUB_REF_NAME -replace '^v', ''

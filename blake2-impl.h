@@ -18,6 +18,18 @@
 #include <stdint.h>
 #include <string.h>
 
+#if defined(BLAKE2_FORCE_PORTABLE_ENDIAN)
+  #undef NATIVE_LITTLE_ENDIAN
+#elif !defined(NATIVE_LITTLE_ENDIAN)
+  #if (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
+      || defined(_WIN32) || defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) \
+      || defined(_M_IX86) || defined(_M_X64) || defined(_M_ARM64)
+    #if !defined(__AARCH64EB__) && !defined(__ARMEB__)
+      #define NATIVE_LITTLE_ENDIAN 1
+    #endif
+  #endif
+#endif
+
 #if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 199901L)
   #if   defined(_MSC_VER)
     #define BLAKE2_INLINE __inline
@@ -72,8 +84,8 @@ static BLAKE2_INLINE uint16_t load16( const void *src )
   return w;
 #else
   const uint8_t *p = ( const uint8_t * )src;
-  return (( uint16_t )( p[0] ) <<  0) |
-         (( uint16_t )( p[1] ) <<  8) ;
+  return ( uint16_t )((( uint32_t )( p[0] ) <<  0) |
+                      (( uint32_t )( p[1] ) <<  8));
 #endif
 }
 
@@ -83,8 +95,8 @@ static BLAKE2_INLINE void store16( void *dst, uint16_t w )
   memcpy(dst, &w, sizeof w);
 #else
   uint8_t *p = ( uint8_t * )dst;
-  *p++ = ( uint8_t )w; w >>= 8;
-  *p++ = ( uint8_t )w;
+  p[0] = (uint8_t)(w >> 0);
+  p[1] = (uint8_t)(w >> 8);
 #endif
 }
 

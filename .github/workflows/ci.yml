@@ -45,7 +45,7 @@ jobs:
           CFLAGS="-g -O2 -Wall -Wextra -Werror=implicit-function-declaration" ./configure --enable-blake2
           make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 
-      - name: Verify clean module load
+      - name: Verify clean module load, symbols, and backend info
         run: |
           EXT_PATH="$(pwd)/modules/blake2.so"
           OUTPUT="$(php -n -d "extension=${EXT_PATH}" -r ";" 2>&1)"
@@ -54,6 +54,38 @@ jobs:
             exit 1
           fi
           php -n -d "extension=${EXT_PATH}" -m | grep -qx BLAKE2
+          INFO="$(php -n -d "extension=${EXT_PATH}" --ri blake2)"
+          echo "${INFO}"
+          ARCH="$(uname -m)"
+          case "${ARCH}" in
+            x86_64|amd64)
+              echo "${INFO}" | grep -Eq '^BLAKE2b backend => (avx2|avx|sse41|ssse3)$'
+              echo "${INFO}" | grep -Eq '^BLAKE2s backend => (avx|sse41|ssse3|sse2)$'
+              ;;
+            i?86)
+              echo "${INFO}" | grep -Eq '^BLAKE2b backend => (avx|sse41|ssse3|sse2)$'
+              echo "${INFO}" | grep -Eq '^BLAKE2s backend => (avx|sse41|ssse3|sse2)$'
+              ;;
+            *)
+              echo "${INFO}" | grep -Eq '^BLAKE2b backend => ref$'
+              echo "${INFO}" | grep -Eq '^BLAKE2s backend => ref$'
+              ;;
+          esac
+          if [ "$(uname -s)" = "Linux" ]; then
+            LEAKED="$(nm -D --defined-only "${EXT_PATH}" | awk '{print $3}' | grep -E '^(php_)?blake2([bs]|_|$)' | grep -vx 'blake2_module_entry' || true)"
+            if [ -n "${LEAKED}" ]; then
+              echo "Unexpected exported internal symbols:"
+              echo "${LEAKED}"
+              exit 1
+            fi
+          elif [ "$(uname -s)" = "Darwin" ]; then
+            LEAKED="$(nm -gU "${EXT_PATH}" | awk '{print $3}' | sed 's/^_//' | grep -E '^(php_)?blake2([bs]|_|$)' | grep -vx 'blake2_module_entry' || true)"
+            if [ -n "${LEAKED}" ]; then
+              echo "Unexpected exported internal symbols:"
+              echo "${LEAKED}"
+              exit 1
+            fi
+          fi
 
       - name: Run test suite
         env:
@@ -61,6 +93,47 @@ jobs:
           REPORT_EXIT_STATUS: 1
           TEST_PHP_ARGS: -q --show-diff
         run: make test
+
+      - name: Run C KAT multi-tier self-test
+        if: matrix.php == '8.6' && matrix.ts == 'nts'
+        run: |
+          SIMD_DEFS=""
+          case "$(uname -m)" in
+            x86_64|amd64)
+              SIMD_DEFS="-DBLAKE2_HAVE_SSE2 -DBLAKE2_HAVE_SSSE3 -DBLAKE2_HAVE_SSE41 -DBLAKE2_HAVE_AVX -DBLAKE2_HAVE_AVX2"
+              ;;
+            i?86)
+              SIMD_DEFS="-DBLAKE2_HAVE_SSE2 -DBLAKE2_HAVE_SSSE3 -DBLAKE2_HAVE_SSE41 -DBLAKE2_HAVE_AVX"
+              ;;
+          esac
+          cc -O2 -Wall -Wextra -Wpedantic -Werror -I. -Isimd -DBLAKE2_ENABLE_BACKEND_OVERRIDE ${SIMD_DEFS} \
+            tests/kat_selftest.c blake2b-ref.c blake2s-ref.c blake2-dispatch.c \
+            simd/blake2_sse2.c simd/blake2_ssse3.c simd/blake2_sse41.c simd/avx/blake2_avx.c simd/avx2/blake2b_avx2.c \
+            -o kat_selftest
+          ./kat_selftest
+          cc -O2 -Wall -Wextra -Wpedantic -Werror -I. -Isimd -DBLAKE2_ENABLE_BACKEND_OVERRIDE -DBLAKE2_FORCE_PORTABLE_ENDIAN ${SIMD_DEFS} \
+            tests/kat_selftest.c blake2b-ref.c blake2s-ref.c blake2-dispatch.c \
+            simd/blake2_sse2.c simd/blake2_ssse3.c simd/blake2_sse41.c simd/avx/blake2_avx.c simd/avx2/blake2b_avx2.c \
+            -o kat_selftest_portable
+          ./kat_selftest_portable
+          rm -f kat_selftest kat_selftest_portable
+
+      - name: Verify --disable-blake2-simd build
+        if: matrix.os == 'ubuntu-latest' && matrix.php == '8.4' && matrix.ts == 'nts'
+        env:
+          NO_INTERACTION: 1
+          REPORT_EXIT_STATUS: 1
+          TEST_PHP_ARGS: -q --show-diff
+        run: |
+          make clean
+          CFLAGS="-g -O2 -Wall -Wextra -Werror=implicit-function-declaration" ./configure --enable-blake2 --disable-blake2-simd
+          make -j"$(nproc)"
+          EXT_PATH="$(pwd)/modules/blake2.so"
+          INFO="$(php -n -d "extension=${EXT_PATH}" --ri blake2)"
+          echo "${INFO}"
+          echo "${INFO}" | grep -Eq '^BLAKE2b backend => ref$'
+          echo "${INFO}" | grep -Eq '^BLAKE2s backend => ref$'
+          make test
 
   windows:
     name: Windows / PHP ${{ matrix.php }} (${{ matrix.ts }}-${{ matrix.arch }})
@@ -93,9 +166,9 @@ jobs:
       - name: Build extension
         shell: cmd
         run: |
-          call phpize || exit /b %errorlevel%
-          call configure --enable-blake2 --with-prefix="${{ steps.setup-php-sdk.outputs.prefix }}" || exit /b %errorlevel%
-          nmake || exit /b %errorlevel%
+          call phpize || exit /b 1
+          call configure --enable-blake2 --with-prefix="${{ steps.setup-php-sdk.outputs.prefix }}" || exit /b 1
+          nmake || exit /b 1
 
       - name: Verify clean module load and smoke test
         shell: pwsh
@@ -125,6 +198,23 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $digest2s -ne "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9") {
             throw "Unexpected BLAKE2s digest (exit $LASTEXITCODE): $digest2s"
           }
+          $ri = (& $php -n -d "extension=$dll" --ri blake2) -join "`n"
+          Write-Host $ri
+          if ($LASTEXITCODE -ne 0) {
+            throw "php --ri blake2 failed (exit $LASTEXITCODE)"
+          }
+          if ('${{ matrix.arch }}' -eq 'x64') {
+            if ($ri -notmatch '(?m)^BLAKE2b backend => (avx2|avx|sse41|ssse3)\r?$') {
+              throw "Expected x64 SIMD backend for BLAKE2b, got:`n$ri"
+            }
+          } else {
+            if ($ri -notmatch '(?m)^BLAKE2b backend => (avx|sse41|ssse3|sse2)\r?$') {
+              throw "Expected x86 SIMD backend for BLAKE2b, got:`n$ri"
+            }
+          }
+          if ($ri -notmatch '(?m)^BLAKE2s backend => (avx|sse41|ssse3|sse2)\r?$') {
+            throw "Expected SIMD backend for BLAKE2s, got:`n$ri"
+          }
 
       - name: Run test suite
         shell: cmd
@@ -133,3 +223,31 @@ jobs:
           REPORT_EXIT_STATUS: 1
           TEST_PHP_ARGS: -q --show-diff
         run: nmake test TESTS=tests
+
+      - name: Run C KAT multi-tier self-test
+        if: matrix.php == '8.5' && matrix.ts == 'nts'
+        shell: cmd
+        run: |
+          setlocal
+          set "AVX2_DEF="
+          set "AVX2_OBJ="
+          if "${{ matrix.arch }}"=="x64" (
+            set "AVX2_DEF=/DBLAKE2_HAVE_AVX2"
+            set "AVX2_OBJ=kat_avx2.obj"
+          )
+          set "BASE_DEFS=/DBLAKE2_ENABLE_BACKEND_OVERRIDE /DBLAKE2_HAVE_SSE2 /DBLAKE2_HAVE_SSSE3 /DBLAKE2_HAVE_SSE41 /DBLAKE2_HAVE_AVX %AVX2_DEF%"
+          cl /nologo /O2 /W4 /WX /I. /Isimd %BASE_DEFS% /c simd\avx\blake2_avx.c /arch:AVX /Fokat_avx.obj || exit /b 1
+          if "${{ matrix.arch }}"=="x64" (
+            cl /nologo /O2 /W4 /WX /I. /Isimd %BASE_DEFS% /c simd\avx2\blake2b_avx2.c /arch:AVX2 /Fokat_avx2.obj || exit /b 1
+          )
+          cl /nologo /O2 /W4 /WX /I. /Isimd %BASE_DEFS% tests\kat_selftest.c blake2b-ref.c blake2s-ref.c blake2-dispatch.c simd\blake2_sse2.c simd\blake2_ssse3.c simd\blake2_sse41.c kat_avx.obj %AVX2_OBJ% /Fekat_selftest.exe || exit /b 1
+          kat_selftest.exe || exit /b 1
+          cl /nologo /O2 /W4 /WX /I. /Isimd /DBLAKE2_FORCE_PORTABLE_ENDIAN %BASE_DEFS% /c simd\avx\blake2_avx.c /arch:AVX /Fokat_avx_p.obj || exit /b 1
+          if "${{ matrix.arch }}"=="x64" (
+            cl /nologo /O2 /W4 /WX /I. /Isimd /DBLAKE2_FORCE_PORTABLE_ENDIAN %BASE_DEFS% /c simd\avx2\blake2b_avx2.c /arch:AVX2 /Fokat_avx2_p.obj || exit /b 1
+            set "AVX2_OBJ=kat_avx2_p.obj"
+          )
+          cl /nologo /O2 /W4 /WX /I. /Isimd /DBLAKE2_FORCE_PORTABLE_ENDIAN %BASE_DEFS% tests\kat_selftest.c blake2b-ref.c blake2s-ref.c blake2-dispatch.c simd\blake2_sse2.c simd\blake2_ssse3.c simd\blake2_sse41.c kat_avx_p.obj %AVX2_OBJ% /Fekat_selftest_portable.exe || exit /b 1
+          kat_selftest_portable.exe || exit /b 1
+          del /q kat_avx*.obj kat_avx2*.obj kat_selftest*.exe *.obj 2>nul
+          exit /b 0
